@@ -4,6 +4,12 @@ project(seam_carving CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# MSVC: do not warn about the standard C functions (sprintf, fopen, ...) used
+# by the program and by the stb headers.
+if(MSVC)
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+endif()
+
 # Find OpenMP
 find_package(OpenMP)
 

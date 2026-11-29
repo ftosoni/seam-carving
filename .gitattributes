@@ -1,0 +1,10 @@
+# Store and check out every text file with LF line endings on all systems,
+# whatever the local core.autocrlf setting, so that the sources, the README
+# files and the archives generated from the tags are the same everywhere.
+* text=auto eol=lf
+
+# Binary files: never converted.
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.pdf  binary

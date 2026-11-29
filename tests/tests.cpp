@@ -366,7 +366,7 @@ void test_edge_cases() {
     bool threw_0x0 = false;
     try {
         SeamCarving carver0(img0x0);
-    } catch (const std::exception& e) {
+    } catch (const std::exception&) {
         threw_0x0 = true;
     }
     assert(threw_0x0);
@@ -379,7 +379,7 @@ void test_edge_cases() {
     bool threw_neg = false;
     try {
         SeamCarving carver_neg(img_neg);
-    } catch (const std::exception& e) {
+    } catch (const std::exception&) {
         threw_neg = true;
     }
     assert(threw_neg);
@@ -389,7 +389,7 @@ void test_edge_cases() {
     bool threw_invalid_target = false;
     try {
         carver_invalid_target.resize(0, 3, 1);
-    } catch (const std::exception& e) {
+    } catch (const std::exception&) {
         threw_invalid_target = true;
     }
     assert(threw_invalid_target);

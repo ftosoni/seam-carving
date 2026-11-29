@@ -47,6 +47,11 @@
 #endif
 
 #ifdef _WIN32
+// Keep <windows.h> from defining the min and max macros, which would break
+// std::min and std::max.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <shellapi.h>
 
