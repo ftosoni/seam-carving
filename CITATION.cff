@@ -2,11 +2,13 @@ cff-version: 1.2.0
 message: "If you use this software, please cite both the software and the accompanying article."
 title: "An Analysis and Implementation of Seam Carving for Content-Aware Image Resizing"
 abstract: >-
-  A C++ implementation of the seam carving content-aware image resizing
-  operator, following the original formulation of Avidan and Shamir and the
-  forward-energy criterion of Rubinstein, Shamir and Avidan. It supports image
-  reduction, enlargement by ordered seam insertion, multi-pass enlargement, a
-  user-supplied weight mask for object protection and removal, and optional
+  A C++ implementation of the core single-image seam carving operator of
+  Avidan and Shamir (2007), together with the forward-energy criterion of
+  Rubinstein, Shamir and Avidan (2008). It supports three of the original
+  energy functions (gradient magnitude, histogram of oriented gradients and
+  local entropy), image reduction, enlargement by ordered seam insertion (also
+  in multiple passes), a user-supplied weight mask for object protection or
+  removal, visualisations of the energy and of the removed seams, and optional
   OpenMP parallelisation.
 type: software
 authors:
@@ -15,7 +17,7 @@ authors:
     affiliation: "L'EMbeDS, Sant'Anna School of Advanced Studies, Pisa, Italy"
     email: Francesco.Tosoni@santannapisa.it
 version: 1.1.0
-date-released: "2026-11-10"
+date-released: "2026-11-29"
 license: BSD-3-Clause
 repository-code: "https://github.com/ftosoni/seam-carving"
 url: "https://github.com/ftosoni/seam-carving"

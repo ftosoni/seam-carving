@@ -8,7 +8,7 @@ IPOL article:
     (The final article URL and DOI will be assigned upon publication.)
 
 Version: 1.1.0
-Date:    2026-11-10
+Date:    2026-11-29
 
 Author:  Francesco Tosoni
 Contact: Francesco.Tosoni@santannapisa.it
@@ -21,12 +21,15 @@ Source repository: https://github.com/ftosoni/seam-carving
 1. Description and organisation of the files
 --------------------------------------------------------------------------------
 
-This archive contains a C++17 implementation of the seam carving content-aware
-image resizing operator (Avidan & Shamir, 2007), including the forward-energy
-criterion (Rubinstein, Shamir & Avidan, 2008). It supports image reduction,
-enlargement by ordered seam insertion, multi-pass enlargement, a user-supplied
-weight mask for object protection and removal, and optional OpenMP
-parallelisation.
+This archive contains a C++17 implementation of the core single-image seam
+carving operator (Avidan & Shamir, 2007), together with the forward-energy
+criterion (Rubinstein, Shamir & Avidan, 2008). It supports three of the original
+energy functions (gradient magnitude, histogram of oriented gradients and local
+entropy), image reduction, enlargement by ordered seam insertion (also in
+multiple passes), a user-supplied weight mask for object protection or removal,
+visualisations of the energy and of the removed seams, and optional OpenMP
+parallelisation. The parts of the original method that are not implemented are
+listed in the "Scope of this Article" section of the IPOL article.
 
 Directory layout:
 
