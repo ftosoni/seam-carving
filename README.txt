@@ -15,6 +15,8 @@ Contact: Francesco.Tosoni@santannapisa.it
          L'EMbeDS, Sant'Anna School of Advanced Studies, Pisa, Italy
 
 Source repository: https://github.com/ftosoni/seam-carving
+Software Heritage archive:
+    https://archive.softwareheritage.org/browse/origin/?origin_url=https://github.com/ftosoni/seam-carving
 
 
 --------------------------------------------------------------------------------

@@ -9,6 +9,9 @@
   "datePublished": "2026-11-29",
   "codeRepository": "https://github.com/ftosoni/seam-carving",
   "url": "https://github.com/ftosoni/seam-carving",
+  "relatedLink": [
+    "https://archive.softwareheritage.org/browse/origin/?origin_url=https://github.com/ftosoni/seam-carving"
+  ],
   "programmingLanguage": "C++",
   "runtimePlatform": "C++17",
   "operatingSystem": ["Linux", "macOS", "Windows"],
