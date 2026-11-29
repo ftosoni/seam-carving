@@ -175,7 +175,8 @@ Visualisation options (written from the input, before carving):
     --dump-energy <path>  Save the backward energy map as a colour-mapped PNG.
     --dump-seams  <path>  Save the input with the seams removed to reach the
                           target width/height overlaid.
-    --viz-colourmap <name> Colour map for --dump-energy: viridis (default),
+    --viz-colourmap <name>
+                          Colour map for --dump-energy: viridis (default),
                           magma, grey.
     --viz-clip <p>        Clip the energy map at its p-th percentile before
                           colour mapping (0 < p <= 100, default 99), so that a
