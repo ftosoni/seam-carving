@@ -5,6 +5,8 @@ the figures of the IPOL article. Every *result* image shown in
 the article (reductions, enlargements, removals, and the energy/seam diagnostics) is
 generated from these files with the `seam_carving` tool; the exact commands are listed in
 [Reproducing the manuscript figures](#reproducing-the-manuscript-figures).
+Figures 1 and 2 of the article are diagrams drawn with TikZ in the article sources,
+not outputs of the program, and are therefore not listed here.
 
 The four photographs are downscaled working copies (960 px wide) of full-resolution
 originals from [Wikimedia Commons](https://commons.wikimedia.org/), reproduced here in

@@ -89,8 +89,9 @@ Image render_scalar_field(const std::vector<double>& field, int width, int heigh
 // coordinate x for every row y). Each horizontal seam is a vector of length
 // background.width (giving the row coordinate y for every column x).
 // Seams are drawn in `seam_rgb` (the default crimson is 220, 20, 60). When
-// `greyscale_background` is true the image is first converted to BT.601 luminance
-// so the coloured seams stand out more strongly.
+// `greyscale_background` is true the image is first converted to BT.601 luminance,
+// with its grey levels compressed linearly into [80, 176] around mid-grey, so the
+// coloured seams stand out more strongly.
 Image render_seam_overlay(const Image& background,
                           const std::vector<std::vector<int>>& vertical_seams,
                           const std::vector<std::vector<int>>& horizontal_seams,
@@ -101,15 +102,17 @@ Image render_seam_overlay(const Image& background,
 // through the colour map `cmap` (as in Avidan & Shamir 2007, Figure 13), so the
 // figure shows *when* each seam is removed, not only where. The seams are
 // numbered in the order the operator removes them: all vertical seams first, in
-// the given order, then all horizontal seams (the width-then-height schedule of
-// SeamCarving::resize). Seam k of a total of K is drawn with the colour at
+// the given order, then all horizontal seams (the default width-then-height
+// schedule of SeamCarving::resize), or the reverse if `horizontal_first` (the
+// --height-first schedule). Seam k of a total of K is drawn with the colour at
 // t = k / (K - 1): the first seam removed takes the low end of the map, the last
 // one the high end.
 Image render_seam_overlay_by_order(const Image& background,
                                    const std::vector<std::vector<int>>& vertical_seams,
                                    const std::vector<std::vector<int>>& horizontal_seams,
                                    Colourmap cmap,
-                                   bool greyscale_background);
+                                   bool greyscale_background,
+                                   bool horizontal_first = false);
 
 } // namespace viz
 

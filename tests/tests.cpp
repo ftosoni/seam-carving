@@ -506,6 +506,15 @@ void test_seam_overlay_by_order() {
     Image one = viz::render_seam_overlay_by_order(bg, {{1, 1, 1}}, {}, viz::Colourmap::Grey, false);
     assert(one.data[(0 * 4 + 1) * 3] == 0);
 
+    // --height-first schedule: the horizontal seam is removed (and numbered) first,
+    // then the two vertical ones, which are drawn over it.
+    Image hf = viz::render_seam_overlay_by_order(bg, v, h, viz::Colourmap::Grey, false, true);
+    auto grey_hf = [&](int x, int y) { return static_cast<int>(hf.data[(y * 4 + x) * 3]); };
+    assert(grey_hf(2, 1) == 0);    // seam 0 of 3 (horizontal): t = 0
+    assert(grey_hf(0, 0) == 128);  // seam 1 of 3: t = 0.5
+    assert(grey_hf(3, 0) == 255);  // seam 2 of 3: t = 1
+    assert(grey_hf(0, 1) == 128);  // vertical seam drawn over the horizontal one
+
     std::cout << "test_seam_overlay_by_order passed!" << std::endl;
 }
 

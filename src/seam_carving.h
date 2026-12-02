@@ -143,6 +143,11 @@ private:
     // section 3.2). Unused in forward-energy mode, which derives its costs in the DP.
     std::vector<double> compute_energy_map(int num_threads);
 
+    // Energy map passed to find_vertical_seam: compute_energy_map in backward
+    // mode, and an empty vector in forward mode, where it is not needed (line 2 of
+    // Algorithm 1 of the IPOL article).
+    std::vector<double> seam_energy_map(int num_threads);
+
     // Turn the gradient magnitude `energy` into e_HoG (divide by the local HoG
     // maximum) or e_Entropy (add the local entropy). See seam_carving.cpp.
     void apply_hog(std::vector<double>& energy, int num_threads) const;
@@ -150,7 +155,7 @@ private:
 
     // Optimal vertical seam by dynamic programming. Uses the precomputed backward
     // energy map, or the forward-energy step costs (Rubinstein et al. 2008, Eq. (2))
-    // when forward energy is enabled.
+    // when forward energy is enabled (the energy map is then ignored and may be empty).
     std::vector<int> find_vertical_seam(const std::vector<double>& energy, int num_threads);
 
     // Removes the vertical seam from the image

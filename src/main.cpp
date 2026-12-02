@@ -163,7 +163,9 @@ void print_usage(const char* program_name) {
               << "  --help              Show this help message\n"
               << "Visualisation (optional, written from the input before carving):\n"
               << "  --dump-energy <path>  Write the backward energy map as a colour-mapped PNG\n"
-              << "  --dump-seams <path>   Write the input with the seams removed to reach -w overlaid\n"
+              << "  --dump-seams <path>   Write the input with the seams removed to reach the target\n"
+              << "                        width/height overlaid (reduction only; each direction's\n"
+              << "                        seams are computed on the input)\n"
               << "  --viz-colourmap <name>\n"
               << "                        Colour map for --dump-energy: viridis (default), magma, grey\n"
               << "  --viz-clip <p>        Clip the energy map at its p-th percentile before colour\n"
@@ -425,9 +427,10 @@ int main(int argc, char* argv[]) {
         // (Per row, the default gradient energy is at most 255*sqrt(6) ~ 625 and the
         // forward step cost at most 2*255*sqrt(3) ~ 883, so a whole seam stays below
         // 1e6 for images of up to about 1100 rows. e_HoG is smaller than the gradient;
-        // e_Entropy adds up to 255*log2(81) ~ 1617 per row, so the bound drops to
-        // about 450 rows, beyond which marked regions still dominate but no longer
-        // strictly outweigh every unmarked seam.)
+        // with the L1 norm in RGB mode the energy and the step cost reach 6*255 = 1530
+        // per row (about 650 rows), and e_Entropy adds up to 255*log2(81) ~ 1617 per
+        // row (about 450 rows), lower still when combined. Beyond these limits marked
+        // regions still dominate but no longer strictly outweigh every unmarked seam.)
         constexpr double kMaskScale = 1e6;
         mask_weights.resize(width * height);
         for (int y = 0; y < height; ++y) {
@@ -489,8 +492,8 @@ int main(int argc, char* argv[]) {
         int v_count = width - target_width;
         int h_count = height - target_height;
         if (v_count <= 0 && h_count <= 0) {
-            std::cerr << "Warning: --dump-seams needs a target width (-w) or height (-h) smaller than the input "
-                      << "dimensions; skipping the seam overlay.\n";
+            std::cerr << "Warning: --dump-seams applies to reduction only; skipping the seam overlay "
+                      << "(the target width and height are not smaller than the input).\n";
         } else {
             std::vector<std::vector<int>> v_seams;
             std::vector<std::vector<int>> h_seams;
@@ -510,7 +513,10 @@ int main(int argc, char* argv[]) {
                     std::cerr << "Warning: Unknown colour map '" << seam_order_name
                               << "' for --seam-order, falling back to viridis.\n";
                 }
-                seams_img = viz::render_seam_overlay_by_order(input_image, v_seams, h_seams, order_cmap, seam_on_grey);
+                // Number the seams in the processing order of resize(): with
+                // --height-first the horizontal seams are removed first.
+                seams_img = viz::render_seam_overlay_by_order(input_image, v_seams, h_seams, order_cmap,
+                                                              seam_on_grey, height_first);
             }
             if (write_png_utf8(dump_seams_path, seams_img)) {
                 std::cout << "Wrote seam overlay (" << v_seams.size() << " vertical, "

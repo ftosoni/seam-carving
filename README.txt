@@ -7,8 +7,8 @@ IPOL article:
     Image Processing On Line (IPOL), http://www.ipol.im/
     (The final article URL and DOI will be assigned upon publication.)
 
-Version: 1.1.0
-Date:    2026-11-29
+Version: 1.1.1
+Date:    2026-12-02
 
 Author:  Francesco Tosoni
 Contact: Francesco.Tosoni@santannapisa.it
@@ -179,7 +179,12 @@ Main options:
 Visualisation options (written from the input, before carving):
     --dump-energy <path>  Save the backward energy map as a colour-mapped PNG.
     --dump-seams  <path>  Save the input with the seams removed to reach the
-                          target width/height overlaid.
+                          target width/height overlaid (reduction only). When
+                          both dimensions decrease, the vertical and the
+                          horizontal seams are each computed on the input,
+                          as if only that dimension changed, and --seam-order
+                          numbers them in the processing order (--height-first
+                          puts the horizontal seams first).
     --viz-colourmap <name>
                           Colour map for --dump-energy: viridis (default),
                           magma, grey.

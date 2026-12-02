@@ -149,14 +149,16 @@ Image overlay_background(const Image& background, bool greyscale_background) {
 }
 
 // Paint the seams over `out`. Seams are numbered 0, 1, ... in removal order
-// (vertical first, then horizontal) and seam k is drawn in colour_of(k).
-// Each vertical seam holds one column x per row y; each horizontal seam holds
-// one row y per column x. Out-of-range coordinates are skipped.
+// (vertical first, then horizontal; the reverse if horizontal_first) and seam k
+// is drawn in colour_of(k). Each vertical seam holds one column x per row y; each
+// horizontal seam holds one row y per column x. Out-of-range coordinates are
+// skipped.
 template <class ColourOf>
 void paint_seams(Image& out,
                  const std::vector<std::vector<int>>& vertical_seams,
                  const std::vector<std::vector<int>>& horizontal_seams,
-                 ColourOf colour_of) {
+                 ColourOf colour_of,
+                 bool horizontal_first = false) {
     const int w = out.width;
     const int h = out.height;
     auto put = [&](int x, int y, const Anchor& rgb) {
@@ -167,21 +169,32 @@ void paint_seams(Image& out,
     };
 
     std::size_t k = 0;
-    for (const auto& seam : vertical_seams) {
-        const Anchor rgb = colour_of(k++);
-        const int rows = std::min<int>(static_cast<int>(seam.size()), h);
-        for (int y = 0; y < rows; ++y) {
-            const int x = seam[y];
-            if (x >= 0 && x < w) put(x, y, rgb);
+    auto paint_vertical = [&]() {
+        for (const auto& seam : vertical_seams) {
+            const Anchor rgb = colour_of(k++);
+            const int rows = std::min<int>(static_cast<int>(seam.size()), h);
+            for (int y = 0; y < rows; ++y) {
+                const int x = seam[y];
+                if (x >= 0 && x < w) put(x, y, rgb);
+            }
         }
-    }
-    for (const auto& seam : horizontal_seams) {
-        const Anchor rgb = colour_of(k++);
-        const int cols = std::min<int>(static_cast<int>(seam.size()), w);
-        for (int x = 0; x < cols; ++x) {
-            const int y = seam[x];
-            if (y >= 0 && y < h) put(x, y, rgb);
+    };
+    auto paint_horizontal = [&]() {
+        for (const auto& seam : horizontal_seams) {
+            const Anchor rgb = colour_of(k++);
+            const int cols = std::min<int>(static_cast<int>(seam.size()), w);
+            for (int x = 0; x < cols; ++x) {
+                const int y = seam[x];
+                if (y >= 0 && y < h) put(x, y, rgb);
+            }
         }
+    };
+    if (horizontal_first) {
+        paint_horizontal();
+        paint_vertical();
+    } else {
+        paint_vertical();
+        paint_horizontal();
     }
 }
 
@@ -248,12 +261,14 @@ Image render_seam_overlay_by_order(const Image& background,
                                    const std::vector<std::vector<int>>& vertical_seams,
                                    const std::vector<std::vector<int>>& horizontal_seams,
                                    Colourmap cmap,
-                                   bool greyscale_background) {
+                                   bool greyscale_background,
+                                   bool horizontal_first) {
     Image out = overlay_background(background, greyscale_background);
     const std::size_t total = vertical_seams.size() + horizontal_seams.size();
     const double last = (total > 1) ? static_cast<double>(total - 1) : 1.0;
     paint_seams(out, vertical_seams, horizontal_seams,
-                [&](std::size_t k) { return colour_at(cmap, static_cast<double>(k) / last); });
+                [&](std::size_t k) { return colour_at(cmap, static_cast<double>(k) / last); },
+                horizontal_first);
     return out;
 }
 

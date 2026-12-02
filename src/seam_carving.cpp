@@ -250,7 +250,8 @@ void SeamCarving::resize(int target_width, int target_height, int num_threads) {
 }
 
 // Implements Algorithm 1 (width reduction by seam removal), lines 1-7, of the IPOL
-// article: line 2 is compute_energy_map, lines 3-5 are find_vertical_seam and
+// article: line 2 is seam_energy_map (compute_energy_map in backward mode, nothing
+// in forward mode), lines 3-5 are find_vertical_seam and
 // line 6 is remove_vertical_seam.
 void SeamCarving::carve_width(int target_width, int num_threads) {
     int total_seams = width_ - target_width;
@@ -259,7 +260,7 @@ void SeamCarving::carve_width(int target_width, int num_threads) {
         std::cout << "Carving " << total_seams << " width seam(s)..." << std::endl;
     }
     while (width_ > target_width) {
-        std::vector<double> energy = compute_energy_map(num_threads);
+        std::vector<double> energy = seam_energy_map(num_threads);
         std::vector<int> seam = find_vertical_seam(energy, num_threads);
         remove_vertical_seam(seam, num_threads);
         ++carved;
@@ -300,7 +301,7 @@ void SeamCarving::carve_height(int target_height, int num_threads) {
 // gradient (the paper's e1 is the L1 gradient; both were reported as tested). Only
 // relative energy matters for the minimisation, so the missing 1/2 factor of the
 // central difference is irrelevant (IPOL manuscript, Remark in section "Energy").
-// Implements line 2 of Algorithm 1 and Equations (3)-(5) of the IPOL article
+// Implements line 2 of Algorithm 1 and Equations (2)-(5) of the IPOL article
 // (Equations (6) and (7) for the alternative energy functions, see below).
 std::vector<double> SeamCarving::compute_energy_map(int num_threads) {
     std::vector<double> energy(width_ * height_);
@@ -367,7 +368,14 @@ std::vector<double> SeamCarving::compute_energy_map(int num_threads) {
     return energy;
 }
 
-// e_HoG = e / max(HoG) (Avidan & Shamir 2007, section 3.2). HoG(i,j) is an 8-bin
+// The forward criterion derives its step costs inside find_vertical_seam and has
+// no per-pixel energy map, so none is computed in that mode.
+std::vector<double> SeamCarving::seam_energy_map(int num_threads) {
+    return use_forward_energy_ ? std::vector<double>() : compute_energy_map(num_threads);
+}
+
+// e_HoG = g / max(HoG) (Avidan & Shamir 2007, section 3.2), g being the gradient
+// magnitude in the selected norm. HoG(i,j) is an 8-bin
 // histogram of oriented gradients over the 11x11 window centred on the pixel. As
 // in Dalal & Triggs (2005), each pixel votes in the bin of its unsigned gradient
 // orientation in [0, pi) with a weight equal to its gradient magnitude; the
@@ -421,7 +429,7 @@ void SeamCarving::apply_hog(std::vector<double>& energy, int num_threads) const 
     }
 }
 
-// e_Entropy = e + H (Avidan & Shamir 2007, section 3.2), H being the Shannon
+// e_Entropy = g + 255 H (Avidan & Shamir 2007, section 3.2), H being the Shannon
 // entropy (in bits) of the 8-bit luminance values in the 9x9 window centred on
 // the pixel: H = log2(N) - (1/N) sum_v c_v log2 c_v, with c_v the number of window
 // pixels of value v and N = 81. Textured regions have high entropy and are
@@ -732,7 +740,7 @@ void SeamCarving::insert_width(int target_width, int num_threads) {
         // 2. Find k seams iteratively on the temporary copy
         std::vector<std::vector<int>> seams_to_insert(k, std::vector<int>(height_));
         for (int j = 0; j < k; ++j) {
-            std::vector<double> energy = temp_carver.compute_energy_map(num_threads);
+            std::vector<double> energy = temp_carver.seam_energy_map(num_threads);
             std::vector<int> seam = temp_carver.find_vertical_seam(energy, num_threads);
 
             // Translate current seam coordinates to the original image coordinates using index_map
@@ -820,8 +828,9 @@ void SeamCarving::insert_width(int target_width, int num_threads) {
                     int nbr_pixel_idx = (y * width_ + next_col) * channels_;
                     int dup_pixel_idx = (y * new_width + dst_col) * channels_;
 
-                    // Set the duplicated pixel to the average of the current pixel and its neighbour.
-                    // This smooths out the transition and avoids stark vertical seam replicas.
+                    // Set the duplicated pixel to the average of the current pixel and its neighbour,
+                    // rounded down (integer division). This smooths out the transition and avoids
+                    // stark vertical seam replicas.
                     for (int c = 0; c < channels_; ++c) {
                         new_data[dup_pixel_idx + c] = static_cast<uint8_t>((static_cast<int>(data_[src_pixel_idx + c]) + static_cast<int>(data_[nbr_pixel_idx + c])) / 2);
                     }
@@ -846,8 +855,9 @@ void SeamCarving::insert_width(int target_width, int num_threads) {
 
 // --- Visualisation support ---------------------------------------------------
 // Thin wrapper exposing the backward energy map for figures (see visualise.h).
-// The map honours use_luminance_ but ignores use_forward_energy_ by design: the
-// energy figure always shows the backward dual-gradient magnitude.
+// The map honours the energy function, the norm and use_luminance_, but ignores
+// use_forward_energy_ by design: the energy figure always shows the backward
+// energy of the selected energy function.
 std::vector<double> SeamCarving::backward_energy_map(int num_threads) {
     return compute_energy_map(num_threads);
 }
@@ -877,10 +887,8 @@ std::vector<std::vector<int>> SeamCarving::seams_to_remove(int count, int num_th
     }
 
     for (int s = 0; s < count; ++s) {
-        // The energy map is unused in forward mode (its costs are derived in the
-        // DP), but computing it unconditionally keeps this in step with the rest
-        // of the code and costs only the viz path.
-        std::vector<double> energy = work.compute_energy_map(num_threads);
+        // Same seam search as carve_width (no energy map in forward mode).
+        std::vector<double> energy = work.seam_energy_map(num_threads);
         std::vector<int> seam = work.find_vertical_seam(energy, num_threads);
 
         // Record the seam in original coordinates.

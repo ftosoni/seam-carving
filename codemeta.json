@@ -3,10 +3,10 @@
   "@type": "SoftwareSourceCode",
   "name": "An Analysis and Implementation of Seam Carving for Content-Aware Image Resizing",
   "description": "A C++ implementation of the core single-image seam carving operator of Avidan and Shamir (2007), together with the forward-energy criterion of Rubinstein, Shamir and Avidan (2008). It supports three of the original energy functions (gradient magnitude, histogram of oriented gradients and local entropy), image reduction, enlargement by ordered seam insertion (also in multiple passes), a user-supplied weight mask for object protection or removal, visualisations of the energy and of the removed seams, and optional OpenMP parallelisation.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "license": "https://spdx.org/licenses/BSD-3-Clause",
   "dateCreated": "2026-06-21",
-  "datePublished": "2026-11-29",
+  "datePublished": "2026-12-02",
   "codeRepository": "https://github.com/ftosoni/seam-carving",
   "url": "https://github.com/ftosoni/seam-carving",
   "relatedLink": [
