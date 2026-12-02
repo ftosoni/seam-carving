@@ -57,6 +57,16 @@ enum class GradientNorm {
     L2   // sqrt(dx^2 + dy^2), rotation invariant (default)
 };
 
+// A pixel of a seam, in image coordinates (x: column, y: row).
+struct SeamPixel {
+    int x;
+    int y;
+};
+
+// A seam as the list of its pixels: one per row for a vertical seam, one per
+// column for a horizontal seam.
+using SeamPath = std::vector<SeamPixel>;
+
 class SeamCarving {
 public:
     explicit SeamCarving(const Image& image);
@@ -112,19 +122,18 @@ public:
     // so it has no direct visual analogue here.
     std::vector<double> backward_energy_map(int num_threads);
 
-    // The first `count` vertical seams that width reduction would remove, in
-    // removal order, each expressed in the coordinate system of the *current*
-    // image (one column per row). The work is done on an internal copy, so the
-    // object itself is left unchanged. The active energy criterion (forward or
-    // backward), the luminance setting and any mask are all respected. Used to
-    // overlay the seams on the input image for figures.
-    std::vector<std::vector<int>> seams_to_remove(int count, int num_threads);
-
-    // The first `count` horizontal seams that height reduction would remove, in
-    // removal order, each expressed in the coordinate system of the *current*
-    // image (one row per column). The work is done on an internal copy, so the
-    // object itself is left unchanged. Used to overlay the horizontal seams.
-    std::vector<std::vector<int>> seams_to_remove_horizontal(int count, int num_threads);
+    // All the seams that resize(target_width, target_height) removes, in removal
+    // order, each as the list of its pixels in the coordinates of the *current*
+    // image. The reductions are replayed on an internal copy, so the object itself
+    // is left unchanged; enlargements are skipped. When both dimensions decrease,
+    // the seams of the second direction are found, as in resize(), on the image
+    // already carved in the first direction, and are mapped back to the input
+    // image: they skip the pixels removed before them, so they need not be
+    // connected paths of the input. The energy criterion, the energy function,
+    // the norm, the luminance setting, the processing order (set_height_first)
+    // and any mask are all respected. Used to overlay the seams on the input
+    // image for figures (--dump-seams).
+    std::vector<SeamPath> removal_seams(int target_width, int target_height, int num_threads);
 
 private:
     // Carve width (reduces width using vertical seams)

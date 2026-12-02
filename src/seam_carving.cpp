@@ -862,64 +862,96 @@ std::vector<double> SeamCarving::backward_energy_map(int num_threads) {
     return compute_energy_map(num_threads);
 }
 
-// Replay width reduction on an internal copy to collect the first `count` seams
-// that would be removed, translating each back to the input's coordinate system
-// via an index map (the same back-mapping ordered seam insertion uses). The
-// original object is untouched, so this can be called before carving the image.
-std::vector<std::vector<int>> SeamCarving::seams_to_remove(int count, int num_threads) {
-    std::vector<std::vector<int>> seams;
-    if (count <= 0) {
+namespace {
+
+// Drop from each row of the row-major w*h map the column given by the seam,
+// mirroring remove_vertical_seam on the image data.
+void remove_seam_from_map(std::vector<int>& map, int w, int h, const std::vector<int>& seam) {
+    std::vector<int> out(static_cast<size_t>(w - 1) * h);
+    for (int y = 0; y < h; ++y) {
+        const auto row = map.begin() + static_cast<std::ptrdiff_t>(y) * w;
+        auto dst = std::copy(row, row + seam[y], out.begin() + static_cast<std::ptrdiff_t>(y) * (w - 1));
+        std::copy(row + seam[y] + 1, row + w, dst);
+    }
+    map = std::move(out);
+}
+
+// Transpose the row-major w*h map, mirroring SeamCarving::transpose.
+std::vector<int> transpose_map(const std::vector<int>& map, int w, int h) {
+    std::vector<int> out(map.size());
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            out[static_cast<size_t>(x) * h + y] = map[static_cast<size_t>(y) * w + x];
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+// Replay the reductions of resize() on an internal copy and record every removed
+// seam in the coordinate system of the input. Two index maps follow the pixels of
+// the shrinking copy: orig_x[k] and orig_y[k] hold the input column and row of its
+// k-th pixel (row-major). They are carved and transposed together with the copy,
+// so that the seams of the second direction, found on the image already carved in
+// the first one, are mapped back to the input as well.
+std::vector<SeamPath> SeamCarving::removal_seams(int target_width, int target_height, int num_threads) {
+    std::vector<SeamPath> seams;
+    // At least one column and one row are always left, as in resize().
+    const int v_count = std::max(0, width_ - std::max(target_width, 1));
+    const int h_count = std::max(0, height_ - std::max(target_height, 1));
+    if (v_count == 0 && h_count == 0) {
         return seams;
     }
-    count = std::min(count, width_ - 1); // cannot remove the last remaining column
-    seams.reserve(count);
+    seams.reserve(static_cast<size_t>(v_count) + h_count);
 
     // Work on a copy: the original image must remain intact for the actual carve.
     SeamCarving work(*this);
-
-    // index_map[y * w + x] holds the column that pixel (x, y) of the shrinking
-    // copy occupied in the original image, so recorded seams use input coordinates.
-    std::vector<int> index_map(static_cast<size_t>(work.width_) * work.height_);
-    for (int y = 0; y < work.height_; ++y) {
-        for (int x = 0; x < work.width_; ++x) {
-            index_map[y * work.width_ + x] = x;
+    std::vector<int> orig_x(static_cast<size_t>(width_) * height_);
+    std::vector<int> orig_y(orig_x.size());
+    for (int y = 0; y < height_; ++y) {
+        for (int x = 0; x < width_; ++x) {
+            orig_x[static_cast<size_t>(y) * width_ + x] = x;
+            orig_y[static_cast<size_t>(y) * width_ + x] = y;
         }
     }
 
-    for (int s = 0; s < count; ++s) {
-        // Same seam search as carve_width (no energy map in forward mode).
-        std::vector<double> energy = work.seam_energy_map(num_threads);
-        std::vector<int> seam = work.find_vertical_seam(energy, num_threads);
-
-        // Record the seam in original coordinates.
-        std::vector<int> original(work.height_);
-        for (int y = 0; y < work.height_; ++y) {
-            original[y] = index_map[y * work.width_ + seam[y]];
-        }
-        seams.push_back(std::move(original));
-
-        // Drop the seam columns from the index map, mirroring remove_vertical_seam.
-        std::vector<int> new_index_map(static_cast<size_t>(work.width_ - 1) * work.height_);
-        for (int y = 0; y < work.height_; ++y) {
-            int seam_x = seam[y];
-            int src_row_start = y * work.width_;
-            int dst_row_start = y * (work.width_ - 1);
-            if (seam_x > 0) {
-                std::copy(index_map.begin() + src_row_start,
-                          index_map.begin() + src_row_start + seam_x,
-                          new_index_map.begin() + dst_row_start);
+    // Remove `count` vertical seams from the copy, as carve_width does (Algorithm 1),
+    // recording each seam in input coordinates before removing it.
+    auto carve = [&](int count) {
+        for (int s = 0; s < count; ++s) {
+            std::vector<double> energy = work.seam_energy_map(num_threads);
+            std::vector<int> seam = work.find_vertical_seam(energy, num_threads);
+            SeamPath path(work.height_);
+            for (int y = 0; y < work.height_; ++y) {
+                const size_t k = static_cast<size_t>(y) * work.width_ + seam[y];
+                path[y] = {orig_x[k], orig_y[k]};
             }
-            if (seam_x < work.width_ - 1) {
-                std::copy(index_map.begin() + src_row_start + seam_x + 1,
-                          index_map.begin() + src_row_start + work.width_,
-                          new_index_map.begin() + dst_row_start + seam_x);
-            }
+            seams.push_back(std::move(path));
+            remove_seam_from_map(orig_x, work.width_, work.height_, seam);
+            remove_seam_from_map(orig_y, work.width_, work.height_, seam);
+            work.remove_vertical_seam(seam, num_threads);
         }
-        index_map = std::move(new_index_map);
+    };
+    // Horizontal seams are the vertical seams of the transpose, as in carve_height.
+    auto transpose_all = [&]() {
+        orig_x = transpose_map(orig_x, work.width_, work.height_);
+        orig_y = transpose_map(orig_y, work.width_, work.height_);
+        work.transpose();
+    };
+    auto carve_horizontal = [&](int count) {
+        transpose_all();
+        carve(count);
+        transpose_all();
+    };
 
-        work.remove_vertical_seam(seam, num_threads);
+    if (height_first_) {
+        if (h_count > 0) carve_horizontal(h_count);
+        if (v_count > 0) carve(v_count);
+    } else {
+        if (v_count > 0) carve(v_count);
+        if (h_count > 0) carve_horizontal(h_count);
     }
-
     return seams;
 }
 
@@ -940,8 +972,3 @@ void SeamCarving::insert_height(int target_height, int num_threads) {
     transpose();
 }
 
-std::vector<std::vector<int>> SeamCarving::seams_to_remove_horizontal(int count, int num_threads) {
-    SeamCarving work(*this);
-    work.transpose();
-    return work.seams_to_remove(count, num_threads);
-}

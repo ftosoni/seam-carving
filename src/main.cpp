@@ -134,6 +134,10 @@ bool parse_positive_double(const std::string& text, double* out) {
     }
 }
 
+// Default scale factor kappa of the mask weights (IPOL manuscript, Equations
+// (12)-(13)); see the conversion of the mask below and --mask-scale.
+constexpr double kDefaultMaskScale = 1e6;
+
 // Convert a relative target size (ratio of the input size) to pixels, rounding to
 // the nearest integer and never going below one pixel.
 int ratio_to_pixels(double ratio, int input_size) {
@@ -159,13 +163,14 @@ void print_usage(const char* program_name) {
               << "  --no-luma           Disable perceptual luminance weights (use the RGB norm instead)\n"
               << "  --height-first      When both dimensions change, process the height before the width\n"
               << "  -m, --mask <path>   Path to mask image for pixel protection/removal (Green/White to protect, Red/Black to remove)\n"
+              << "  --mask-scale <k>    Scale factor of the mask weights (default 1e6: the mask acts as a\n"
+              << "                      constraint; smaller values make it a graded weight added to the cost)\n"
               << "  --parallel-dp       Enable parallel dynamic programming step (OpenMP)\n"
               << "  --help              Show this help message\n"
               << "Visualisation (optional, written from the input before carving):\n"
               << "  --dump-energy <path>  Write the backward energy map as a colour-mapped PNG\n"
               << "  --dump-seams <path>   Write the input with the seams removed to reach the target\n"
-              << "                        width/height overlaid (reduction only; each direction's\n"
-              << "                        seams are computed on the input)\n"
+              << "                        width/height overlaid (reduction only)\n"
               << "  --viz-colourmap <name>\n"
               << "                        Colour map for --dump-energy: viridis (default), magma, grey\n"
               << "  --viz-clip <p>        Clip the energy map at its p-th percentile before colour\n"
@@ -256,6 +261,7 @@ int main(int argc, char* argv[]) {
     std::string seam_order_name = "";  // empty: single-colour seams (--seam-colour)
     uint8_t seam_colour[3] = {220, 20, 60}; // crimson by default
     bool seam_on_grey = false;
+    double mask_scale = kDefaultMaskScale;  // kappa of Equations (12)-(13)
 
     for (size_t i = arg_start_idx; i < args.size(); ++i) {
         std::string arg = args[i];
@@ -306,6 +312,11 @@ int main(int argc, char* argv[]) {
             height_first = true;
         } else if ((arg == "-m" || arg == "--mask") && i + 1 < args.size()) {
             mask_path = args[++i];
+        } else if (arg == "--mask-scale" && i + 1 < args.size()) {
+            if (!parse_positive_double(args[++i], &mask_scale)) {
+                std::cerr << "Error: --mask-scale expects a positive number, got '" << args[i] << "'.\n";
+                return 1;
+            }
         } else if (arg == "--parallel-dp") {
             use_parallel_dp = true;
         } else if (arg == "--dump-energy" && i + 1 < args.size()) {
@@ -416,10 +427,11 @@ int main(int argc, char* argv[]) {
         // Convert the mask image to per-pixel weights P(i,j) (Rubinstein et al. 2008,
         // Eq. (2); object protection/removal of Avidan & Shamir 2007, section 4.6).
         // The weights are (IPOL manuscript, section "Masking", Equations (12)-(13)):
-        //   colour mask    (R, G, B):  P = kMaskScale * (G - R)          in [-255, 255] * kMaskScale
-        //   greyscale mask (V):        P = kMaskScale * 2 * (V - 128)    in [-256, 254] * kMaskScale
+        //   colour mask    (R, G, B):  P = kappa * (G - R)          in [-255, 255] * kappa
+        //   greyscale mask (V):        P = kappa * 2 * (V - 128)    in [-256, 254] * kappa
         // The map is continuous: only G == R (colour) or V == 128 (greyscale) is
-        // neutral. The scale kMaskScale = 1e6 makes even the smallest non-zero weight
+        // neutral. kappa is mask_scale (--mask-scale, default kDefaultMaskScale).
+        // The default kappa = 1e6 makes even the smallest non-zero weight
         // (one intensity level) exceed the energy of a whole seam, so any deviation
         // from neutral acts as a strong constraint rather than a graded weight:
         // positive weights repel seams (protect), negative ones attract them (remove
@@ -431,7 +443,9 @@ int main(int argc, char* argv[]) {
         // per row (about 650 rows), and e_Entropy adds up to 255*log2(81) ~ 1617 per
         // row (about 450 rows), lower still when combined. Beyond these limits marked
         // regions still dominate but no longer strictly outweigh every unmarked seam.)
-        constexpr double kMaskScale = 1e6;
+        // A smaller kappa (e.g. 1) turns the mask into a graded weight added to the
+        // cost, for instance to supply an external importance map.
+        const double kMaskScale = mask_scale;
         mask_weights.resize(width * height);
         for (int y = 0; y < height; ++y) {
             for (int x = 0; x < width; ++x) {
@@ -473,7 +487,7 @@ int main(int argc, char* argv[]) {
 
     // Visualisation dumps are produced from the input, before any carving, so a
     // single run yields the carved result alongside the energy and seam figures.
-    // backward_energy_map() does not mutate the carver, and seams_to_remove()
+    // backward_energy_map() does not mutate the carver, and removal_seams()
     // works on an internal copy, so neither call disturbs the resize below.
     if (!dump_energy_path.empty()) {
         bool ok = true;
@@ -495,17 +509,20 @@ int main(int argc, char* argv[]) {
             std::cerr << "Warning: --dump-seams applies to reduction only; skipping the seam overlay "
                       << "(the target width and height are not smaller than the input).\n";
         } else {
-            std::vector<std::vector<int>> v_seams;
-            std::vector<std::vector<int>> h_seams;
-            if (v_count > 0) {
-                v_seams = carver.seams_to_remove(v_count, num_threads);
+            // When one dimension grows and the other shrinks, resize() may enlarge
+            // first; the overlay skips the enlargement, whose inserted pixels do
+            // not exist in the input, and computes the removed seams on the input.
+            const bool enlarge_first = height_first ? (h_count < 0 && v_count > 0)
+                                                    : (v_count < 0 && h_count > 0);
+            if (enlarge_first) {
+                std::cerr << "Note: --dump-seams skips the enlargement processed first; the seams shown "
+                          << "are computed on the input image.\n";
             }
-            if (h_count > 0) {
-                h_seams = carver.seams_to_remove_horizontal(h_count, num_threads);
-            }
+            // The seams removed by resize(), in removal order and in input coordinates.
+            const std::vector<SeamPath> seams = carver.removal_seams(target_width, target_height, num_threads);
             Image seams_img;
             if (seam_order_name.empty()) {
-                seams_img = viz::render_seam_overlay(input_image, v_seams, h_seams, seam_colour, seam_on_grey);
+                seams_img = viz::render_seam_overlay(input_image, seams, seam_colour, seam_on_grey);
             } else {
                 bool ok = true;
                 viz::Colourmap order_cmap = viz::colourmap_from_string(seam_order_name, &ok);
@@ -513,14 +530,13 @@ int main(int argc, char* argv[]) {
                     std::cerr << "Warning: Unknown colour map '" << seam_order_name
                               << "' for --seam-order, falling back to viridis.\n";
                 }
-                // Number the seams in the processing order of resize(): with
-                // --height-first the horizontal seams are removed first.
-                seams_img = viz::render_seam_overlay_by_order(input_image, v_seams, h_seams, order_cmap,
-                                                              seam_on_grey, height_first);
+                // The seams are already in the removal order of resize(): with
+                // --height-first the horizontal seams come first.
+                seams_img = viz::render_seam_overlay_by_order(input_image, seams, order_cmap, seam_on_grey);
             }
             if (write_png_utf8(dump_seams_path, seams_img)) {
-                std::cout << "Wrote seam overlay (" << v_seams.size() << " vertical, "
-                          << h_seams.size() << " horizontal seams) to: "
+                std::cout << "Wrote seam overlay (" << std::max(v_count, 0) << " vertical, "
+                          << std::max(h_count, 0) << " horizontal seams) to: "
                           << dump_seams_path << "\n";
             }
         }

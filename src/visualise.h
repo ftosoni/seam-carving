@@ -83,36 +83,29 @@ Image render_scalar_field(const std::vector<double>& field, int width, int heigh
                           double clip_percentile = kDefaultClipPercentile);
 
 // Draw the given seams over a copy of `background` (1 to 4 channels; greyscale
-// and grey+alpha use channel 0 as the luminance, any alpha is dropped). The
-// vertical_seams and horizontal_seams parameters hold the list of seams to paint.
-// Each vertical seam is a vector of length background.height (giving the column
-// coordinate x for every row y). Each horizontal seam is a vector of length
-// background.width (giving the row coordinate y for every column x).
+// and grey+alpha use channel 0 as the luminance, any alpha is dropped). Each seam
+// is the list of its pixels in the coordinates of `background`, as returned by
+// SeamCarving::removal_seams; pixels outside the image are skipped.
 // Seams are drawn in `seam_rgb` (the default crimson is 220, 20, 60). When
 // `greyscale_background` is true the image is first converted to BT.601 luminance,
 // with its grey levels compressed linearly into [80, 176] around mid-grey, so the
 // coloured seams stand out more strongly.
 Image render_seam_overlay(const Image& background,
-                          const std::vector<std::vector<int>>& vertical_seams,
-                          const std::vector<std::vector<int>>& horizontal_seams,
+                          const std::vector<SeamPath>& seams,
                           const uint8_t seam_rgb[3],
                           bool greyscale_background);
 
 // Same as render_seam_overlay, but each seam is coloured by its removal order
 // through the colour map `cmap` (as in Avidan & Shamir 2007, Figure 13), so the
 // figure shows *when* each seam is removed, not only where. The seams are
-// numbered in the order the operator removes them: all vertical seams first, in
-// the given order, then all horizontal seams (the default width-then-height
-// schedule of SeamCarving::resize), or the reverse if `horizontal_first` (the
-// --height-first schedule). Seam k of a total of K is drawn with the colour at
-// t = k / (K - 1): the first seam removed takes the low end of the map, the last
-// one the high end.
+// numbered in the given order, which for SeamCarving::removal_seams is the order
+// in which resize() removes them. Seam k of a total of K is drawn with the colour
+// at t = k / (K - 1): the first seam removed takes the low end of the map, the
+// last one the high end.
 Image render_seam_overlay_by_order(const Image& background,
-                                   const std::vector<std::vector<int>>& vertical_seams,
-                                   const std::vector<std::vector<int>>& horizontal_seams,
+                                   const std::vector<SeamPath>& seams,
                                    Colourmap cmap,
-                                   bool greyscale_background,
-                                   bool horizontal_first = false);
+                                   bool greyscale_background);
 
 } // namespace viz
 

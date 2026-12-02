@@ -7,7 +7,7 @@ IPOL article:
     Image Processing On Line (IPOL), http://www.ipol.im/
     (The final article URL and DOI will be assigned upon publication.)
 
-Version: 1.1.1
+Version: 1.1.2
 Date:    2026-12-02
 
 Author:  Francesco Tosoni
@@ -169,6 +169,9 @@ Main options:
                           width is processed first.
     -m, --mask <path>     Weight mask for object protection/removal
                           (see "Weight masks" below and Section 6).
+    --mask-scale <k>      Scale factor kappa of the mask weights (default 1e6,
+                          which makes the mask a constraint; a smaller value,
+                          e.g. 1, makes it a graded weight; see "Weight masks").
     --parallel-dp         Experimental: parallelise the inner loop of the
                           dynamic-programming recurrence with OpenMP. This is
                           slower than the default serial scan (see Section 7)
@@ -180,11 +183,15 @@ Visualisation options (written from the input, before carving):
     --dump-energy <path>  Save the backward energy map as a colour-mapped PNG.
     --dump-seams  <path>  Save the input with the seams removed to reach the
                           target width/height overlaid (reduction only). When
-                          both dimensions decrease, the vertical and the
-                          horizontal seams are each computed on the input,
-                          as if only that dimension changed, and --seam-order
-                          numbers them in the processing order (--height-first
-                          puts the horizontal seams first).
+                          both dimensions decrease, these are the seams that
+                          the program actually removes: the seams of the
+                          second direction, found on the image already carved
+                          in the first one, are mapped back to the input, so
+                          they skip the pixels removed before them. With
+                          --seam-order they are numbered in the processing
+                          order (--height-first puts the horizontal seams
+                          first). If one dimension grows and the enlargement
+                          comes first, the seams are computed on the input.
     --viz-colourmap <name>
                           Colour map for --dump-energy: viridis (default),
                           magma, grey.
@@ -205,16 +212,19 @@ Weight masks (-m):
     The mask must have the same size as the input image. Each mask pixel is
     turned into a weight P that is added to the cumulative seam cost:
 
-        colour mask (3 or 4 channels):  P = 10^6 * (G - R)
-        greyscale mask (1 or 2 ch.):    P = 10^6 * 2 * (V - 128)
+        colour mask (3 or 4 channels):  P = kappa * (G - R)
+        greyscale mask (1 or 2 ch.):    P = kappa * 2 * (V - 128)
 
-    where R, G are the red and green channels and V is the grey level (0-255).
-    P > 0 protects the pixel (seams avoid it), P < 0 marks it for removal
-    (seams are attracted to it), P = 0 leaves it unchanged. Only G = R (e.g.
-    black, white, any grey) or V = 128 is neutral. Because of the 10^6 factor,
-    even a one-level deviation from neutral outweighs the energy of a whole
-    seam, so any non-neutral pixel acts as a strong constraint rather than a
-    graded weight. To build a mask:
+    where R, G are the red and green channels, V is the grey level (0-255) and
+    kappa = 10^6 by default (--mask-scale). P > 0 protects the pixel (seams
+    avoid it), P < 0 marks it for removal (seams are attracted to it), P = 0
+    leaves it unchanged. Only G = R (e.g. black, white, any grey) or V = 128
+    is neutral. With the default kappa, even a one-level deviation from
+    neutral outweighs the energy of a whole seam, so any non-neutral pixel
+    acts as a strong constraint rather than a graded weight. A smaller kappa
+    (e.g. --mask-scale 1, comparable to the energy of one pixel) turns the
+    mask into a graded weight added to the cost, for instance to supply an
+    external importance map. To build a constraint mask:
         - colour:    paint pure green (0,255,0) to protect, pure red
                      (255,0,0) to remove, and leave the rest black or grey;
         - greyscale: paint white (255) to protect, black (0) to remove, and

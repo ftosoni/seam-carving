@@ -103,8 +103,9 @@ constexpr int kGreyLow = 80;
 constexpr int kGreyHigh = 176;
 
 // Copy `background` into a 3-channel image, optionally desaturating it (and
-// compressing its contrast around mid-grey) so the coloured seams stand out. Greyscale (1) and grey+alpha (2) sources use
-// channel 0 as the luminance; any alpha channel of the source is dropped.
+// compressing its contrast around mid-grey) so the coloured seams stand out.
+// Greyscale (1) and grey+alpha (2) sources use channel 0 as the luminance; any
+// alpha channel of the source is dropped.
 Image overlay_background(const Image& background, bool greyscale_background) {
     const int w = background.width;
     const int h = background.height;
@@ -148,53 +149,19 @@ Image overlay_background(const Image& background, bool greyscale_background) {
     return out;
 }
 
-// Paint the seams over `out`. Seams are numbered 0, 1, ... in removal order
-// (vertical first, then horizontal; the reverse if horizontal_first) and seam k
-// is drawn in colour_of(k). Each vertical seam holds one column x per row y; each
-// horizontal seam holds one row y per column x. Out-of-range coordinates are
-// skipped.
+// Paint the seams over `out`, in the given (removal) order: seam k is drawn in
+// colour_of(k). Pixels outside the image are skipped.
 template <class ColourOf>
-void paint_seams(Image& out,
-                 const std::vector<std::vector<int>>& vertical_seams,
-                 const std::vector<std::vector<int>>& horizontal_seams,
-                 ColourOf colour_of,
-                 bool horizontal_first = false) {
-    const int w = out.width;
-    const int h = out.height;
-    auto put = [&](int x, int y, const Anchor& rgb) {
-        const int dst = (y * w + x) * 3;
-        out.data[dst + 0] = rgb[0];
-        out.data[dst + 1] = rgb[1];
-        out.data[dst + 2] = rgb[2];
-    };
-
-    std::size_t k = 0;
-    auto paint_vertical = [&]() {
-        for (const auto& seam : vertical_seams) {
-            const Anchor rgb = colour_of(k++);
-            const int rows = std::min<int>(static_cast<int>(seam.size()), h);
-            for (int y = 0; y < rows; ++y) {
-                const int x = seam[y];
-                if (x >= 0 && x < w) put(x, y, rgb);
-            }
+void paint_seams(Image& out, const std::vector<SeamPath>& seams, ColourOf colour_of) {
+    for (std::size_t k = 0; k < seams.size(); ++k) {
+        const Anchor rgb = colour_of(k);
+        for (const SeamPixel& p : seams[k]) {
+            if (p.x < 0 || p.x >= out.width || p.y < 0 || p.y >= out.height) continue;
+            const int dst = (p.y * out.width + p.x) * 3;
+            out.data[dst + 0] = rgb[0];
+            out.data[dst + 1] = rgb[1];
+            out.data[dst + 2] = rgb[2];
         }
-    };
-    auto paint_horizontal = [&]() {
-        for (const auto& seam : horizontal_seams) {
-            const Anchor rgb = colour_of(k++);
-            const int cols = std::min<int>(static_cast<int>(seam.size()), w);
-            for (int x = 0; x < cols; ++x) {
-                const int y = seam[x];
-                if (y >= 0 && y < h) put(x, y, rgb);
-            }
-        }
-    };
-    if (horizontal_first) {
-        paint_horizontal();
-        paint_vertical();
-    } else {
-        paint_vertical();
-        paint_horizontal();
     }
 }
 
@@ -246,29 +213,23 @@ Image render_scalar_field(const std::vector<double>& field, int width, int heigh
 }
 
 Image render_seam_overlay(const Image& background,
-                          const std::vector<std::vector<int>>& vertical_seams,
-                          const std::vector<std::vector<int>>& horizontal_seams,
+                          const std::vector<SeamPath>& seams,
                           const uint8_t seam_rgb[3],
                           bool greyscale_background) {
     Image out = overlay_background(background, greyscale_background);
     const Anchor rgb = {seam_rgb[0], seam_rgb[1], seam_rgb[2]};
-    paint_seams(out, vertical_seams, horizontal_seams,
-                [&](std::size_t) { return rgb; });
+    paint_seams(out, seams, [&](std::size_t) { return rgb; });
     return out;
 }
 
 Image render_seam_overlay_by_order(const Image& background,
-                                   const std::vector<std::vector<int>>& vertical_seams,
-                                   const std::vector<std::vector<int>>& horizontal_seams,
+                                   const std::vector<SeamPath>& seams,
                                    Colourmap cmap,
-                                   bool greyscale_background,
-                                   bool horizontal_first) {
+                                   bool greyscale_background) {
     Image out = overlay_background(background, greyscale_background);
-    const std::size_t total = vertical_seams.size() + horizontal_seams.size();
-    const double last = (total > 1) ? static_cast<double>(total - 1) : 1.0;
-    paint_seams(out, vertical_seams, horizontal_seams,
-                [&](std::size_t k) { return colour_at(cmap, static_cast<double>(k) / last); },
-                horizontal_first);
+    const double last = (seams.size() > 1) ? static_cast<double>(seams.size() - 1) : 1.0;
+    paint_seams(out, seams,
+                [&](std::size_t k) { return colour_at(cmap, static_cast<double>(k) / last); });
     return out;
 }
 

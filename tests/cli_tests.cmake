@@ -83,6 +83,12 @@ sc_cli_test(mask_wrong_size     "Mask dimensions \\(960x1200\\) must match"
             ${SC_IMG} ${SC_OUT}/x.png -w 955 -m ${SC_MASK_OTHER})
 sc_cli_test(mask_missing        "Failed to open mask file"
             ${SC_IMG} ${SC_OUT}/x.png -w 955 -m ${SC_OUT}/no_such_mask.png)
+sc_cli_test(mask_scale_graded   "Loaded mask:.*Output dimensions: 955x640"
+            ${SC_IMG} ${SC_OUT}/ms.png -w 955 -m ${SC_MASK} --mask-scale 1 -t 2)
+sc_cli_test(mask_scale_invalid  "--mask-scale expects a positive number, got '0'"
+            ${SC_IMG} ${SC_OUT}/x.png -w 955 -m ${SC_MASK} --mask-scale 0)
+sc_cli_test(seams_enlarge_first "skips the enlargement processed first"
+            ${SC_IMG} ${SC_OUT}/sef.png -w 970 -h 630 --dump-seams ${SC_OUT}/sef_seams.png -t 2)
 
 # --- Input, output and command line --------------------------------------------
 sc_cli_test(help                "Usage: .*--dump-seams"

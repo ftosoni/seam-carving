@@ -36,6 +36,21 @@
 #include <iostream>
 #include <cassert>
 #include <cmath>
+#include <set>
+#include <utility>
+
+// A vertical seam through the given column of each row, and a horizontal seam
+// through the given row of each column, as lists of pixels.
+SeamPath vertical_path(const std::vector<int>& xs) {
+    SeamPath p;
+    for (int y = 0; y < static_cast<int>(xs.size()); ++y) p.push_back({xs[y], y});
+    return p;
+}
+SeamPath horizontal_path(const std::vector<int>& ys) {
+    SeamPath p;
+    for (int x = 0; x < static_cast<int>(ys.size()); ++x) p.push_back({x, ys[x]});
+    return p;
+}
 
 // Helper to create a simple synthetic 10x10 RGB image
 Image create_synthetic_image() {
@@ -213,7 +228,7 @@ void test_grey_alpha() {
 void test_seam_overlay_low_channels() {
     const uint8_t seam_rgb[3] = {220, 20, 60};
     // One straight vertical seam down column 2 (one entry per row).
-    std::vector<std::vector<int>> seams = {{2, 2, 2, 2}};
+    std::vector<SeamPath> seams = {vertical_path({2, 2, 2, 2})};
 
     for (int ch : {1, 2}) {
         Image bg;
@@ -222,7 +237,7 @@ void test_seam_overlay_low_channels() {
         bg.channels = ch;
         bg.data.assign(static_cast<size_t>(4 * 4 * ch), 128); // uniform grey
 
-        Image overlay = viz::render_seam_overlay(bg, seams, {}, seam_rgb, false);
+        Image overlay = viz::render_seam_overlay(bg, seams, seam_rgb, false);
 
         // Output is always RGB regardless of the input channel count.
         assert(overlay.channels == 3);
@@ -401,24 +416,105 @@ void test_horizontal_seam_visualisation() {
     Image img = create_synthetic_image();
     SeamCarving carver(img);
 
-    std::vector<std::vector<int>> h_seams = carver.seams_to_remove_horizontal(2, 1);
+    // Height only: two horizontal seams, one pixel per column of the input.
+    std::vector<SeamPath> h_seams = carver.removal_seams(10, 8, 1);
     assert(h_seams.size() == 2);
     for (const auto& seam : h_seams) {
         assert(seam.size() == 10);
-        for (int val : seam) {
-            assert(val >= 0 && val < 10);
+        for (int x = 0; x < 10; ++x) {
+            assert(seam[x].x == x);
+            assert(seam[x].y >= 0 && seam[x].y < 10);
+        }
+    }
+
+    // Width only: two vertical seams, one pixel per row of the input.
+    std::vector<SeamPath> v_seams = carver.removal_seams(8, 10, 1);
+    assert(v_seams.size() == 2);
+    for (const auto& seam : v_seams) {
+        assert(seam.size() == 10);
+        for (int y = 0; y < 10; ++y) {
+            assert(seam[y].y == y);
+            assert(seam[y].x >= 0 && seam[y].x < 10);
         }
     }
 
     uint8_t seam_rgb[3] = {255, 0, 0};
-    std::vector<std::vector<int>> v_seams = carver.seams_to_remove(2, 1);
-    Image overlay = viz::render_seam_overlay(img, v_seams, h_seams, seam_rgb, false);
+    std::vector<SeamPath> all = v_seams;
+    all.insert(all.end(), h_seams.begin(), h_seams.end());
+    Image overlay = viz::render_seam_overlay(img, all, seam_rgb, false);
     assert(overlay.width == 10);
     assert(overlay.height == 10);
     assert(overlay.channels == 3);
     assert(overlay.data.size() == 10 * 10 * 3);
 
     std::cout << "test_horizontal_seam_visualisation passed!" << std::endl;
+}
+
+// --dump-seams with both dimensions reduced: removal_seams() must return exactly
+// the pixels that resize() removes, in the processing order of resize(). Each
+// input pixel encodes its own coordinates in R and G, so the carved output tells
+// which input pixels survived.
+void test_removal_seams_both_directions() {
+    const int w = 12;
+    const int h = 10;
+    Image img;
+    img.width = w;
+    img.height = h;
+    img.channels = 3;
+    img.data.resize(static_cast<size_t>(w) * h * 3);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const int i = (y * w + x) * 3;
+            img.data[i + 0] = static_cast<uint8_t>(x * 20);
+            img.data[i + 1] = static_cast<uint8_t>(y * 25);
+            img.data[i + 2] = static_cast<uint8_t>((x * 37 + y * 91) % 256);
+        }
+    }
+    const int tw = 9;
+    const int th = 7;
+
+    for (bool height_first : {false, true}) {
+        for (bool forward : {false, true}) {
+            SeamCarving carver(img);
+            carver.set_height_first(height_first);
+            carver.set_forward_energy(forward);
+            std::vector<SeamPath> seams = carver.removal_seams(tw, th, 1);
+            assert(seams.size() == static_cast<size_t>((w - tw) + (h - th)));
+
+            // Seam lengths follow the processing order: the second direction is
+            // carved on the image already reduced in the first one.
+            for (size_t k = 0; k < seams.size(); ++k) {
+                const bool vertical = height_first ? (k >= static_cast<size_t>(h - th))
+                                                   : (k < static_cast<size_t>(w - tw));
+                const size_t expected = vertical ? static_cast<size_t>(height_first ? th : h)
+                                                 : static_cast<size_t>(height_first ? w : tw);
+                assert(seams[k].size() == expected);
+            }
+
+            // No input pixel is removed twice.
+            std::set<std::pair<int, int>> removed;
+            for (const auto& seam : seams) {
+                for (const SeamPixel& p : seam) {
+                    assert(p.x >= 0 && p.x < w && p.y >= 0 && p.y < h);
+                    assert(removed.insert({p.x, p.y}).second);
+                }
+            }
+
+            // The pixels that survive resize() are exactly the others.
+            carver.resize(tw, th, 1);
+            Image out = carver.get_image();
+            assert(out.width == tw && out.height == th);
+            std::set<std::pair<int, int>> kept;
+            for (int i = 0; i < tw * th; ++i) {
+                kept.insert({out.data[i * 3 + 0] / 20, out.data[i * 3 + 1] / 25});
+            }
+            assert(kept.size() == static_cast<size_t>(tw * th));
+            for (const auto& p : kept) {
+                assert(removed.count(p) == 0);
+            }
+        }
+    }
+    std::cout << "test_removal_seams_both_directions passed!" << std::endl;
 }
 
 void test_colourmaps() {
@@ -490,9 +586,10 @@ void test_seam_overlay_by_order() {
     bg.channels = 1;
     bg.data.assign(4 * 3, 128);
 
-    std::vector<std::vector<int>> v = {{0, 0, 0}, {3, 3, 3}};  // columns 0 and 3
-    std::vector<std::vector<int>> h = {{1, 1, 1, 1}};          // row 1 (painted last)
-    Image out = viz::render_seam_overlay_by_order(bg, v, h, viz::Colourmap::Grey, false);
+    const SeamPath v0 = vertical_path({0, 0, 0});    // column 0
+    const SeamPath v1 = vertical_path({3, 3, 3});    // column 3
+    const SeamPath h = horizontal_path({1, 1, 1, 1}); // row 1 (painted last)
+    Image out = viz::render_seam_overlay_by_order(bg, {v0, v1, h}, viz::Colourmap::Grey, false);
     assert(out.channels == 3 && out.width == 4 && out.height == 3);
 
     auto grey_at = [&](int x, int y) { return static_cast<int>(out.data[(y * 4 + x) * 3]); };
@@ -503,12 +600,12 @@ void test_seam_overlay_by_order() {
     assert(grey_at(1, 2) == 128);  // untouched background
 
     // A single seam must not divide by zero and takes the low end.
-    Image one = viz::render_seam_overlay_by_order(bg, {{1, 1, 1}}, {}, viz::Colourmap::Grey, false);
+    Image one = viz::render_seam_overlay_by_order(bg, {vertical_path({1, 1, 1})}, viz::Colourmap::Grey, false);
     assert(one.data[(0 * 4 + 1) * 3] == 0);
 
     // --height-first schedule: the horizontal seam is removed (and numbered) first,
     // then the two vertical ones, which are drawn over it.
-    Image hf = viz::render_seam_overlay_by_order(bg, v, h, viz::Colourmap::Grey, false, true);
+    Image hf = viz::render_seam_overlay_by_order(bg, {h, v0, v1}, viz::Colourmap::Grey, false);
     auto grey_hf = [&](int x, int y) { return static_cast<int>(hf.data[(y * 4 + x) * 3]); };
     assert(grey_hf(2, 1) == 0);    // seam 0 of 3 (horizontal): t = 0
     assert(grey_hf(0, 0) == 128);  // seam 1 of 3: t = 0.5
@@ -668,7 +765,7 @@ void test_seam_on_grey_background() {
     bg.channels = 3;
     bg.data = {0, 0, 0, 255, 255, 255};  // black, white
     uint8_t seam_rgb[3] = {255, 0, 0};
-    Image out = viz::render_seam_overlay(bg, {}, {}, seam_rgb, true);
+    Image out = viz::render_seam_overlay(bg, {}, seam_rgb, true);
     assert(out.channels == 3);
     for (int c = 0; c < 3; ++c) {
         assert(out.data[c] == 80);
@@ -687,6 +784,7 @@ int main() {
     test_energy_clipping();
     test_seam_overlay_by_order();
     test_horizontal_seam_visualisation();
+    test_removal_seams_both_directions();
     test_edge_cases();
     test_enlargement_beyond_50_percent();
     test_shrinking();
